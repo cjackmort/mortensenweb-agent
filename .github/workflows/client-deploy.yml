@@ -40,7 +40,11 @@ on:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    # Pinned, not ubuntu-latest: when -latest moved to 26.04 (late Nov 2026),
+    # the pinned Playwright 1.50.1 refused to install Chromium there ("does
+    # not support chromium on ubuntu26.04-x64"), and every pull request's
+    # preview failed. Move this and the Playwright pin together.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -90,8 +94,11 @@ jobs:
       # Pictures of the change, at phone and desktop width, of every page the
       # pull request touched plus the home page. Written into dist/__preview/
       # so they deploy with the preview and can be shown in the portal.
+      # Never block a preview on its pictures: the preview is what the change
+      # is approved from, and the screenshots only illustrate it.
       - name: Screenshot the changed pages
         if: github.event_name == 'pull_request'
+        continue-on-error: true
         env:
           BASE_REF: ${{ github.event.pull_request.base.sha }}
         run: |
