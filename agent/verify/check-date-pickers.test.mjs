@@ -20,17 +20,23 @@ function build(files) {
   return { dir, dist };
 }
 
-function run(files) {
+function runFull(files) {
   const { dir, dist } = build({
     "index.html": page("<h1>Home</h1>"),
     ...files,
   });
   try {
     const r = spawnSync(process.execPath, [CHECK, dist, "--json"], { cwd: dir, encoding: "utf8" });
-    return JSON.parse(r.stdout).errors.filter((e) => /Date picker/.test(e.message));
+    const out = JSON.parse(r.stdout);
+    const only = (list) => list.filter((e) => /Date picker/.test(e.message));
+    return { errors: only(out.errors), warnings: only(out.warnings), exit: r.status };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+function run(files) {
+  return runFull(files).errors;
 }
 
 function page(body, head = "") {
@@ -83,4 +89,22 @@ test("survives an import cycle", () => {
     "b.js": `import "./a.js";`,
   });
   assert.equal(errs.length, 1);
+});
+
+test("a demo with an unconnected date input warns and does not fail", () => {
+  const r = runFull({
+    "order.html": page(`<h1>Order</h1><input type="date">`),
+    "_headers": ["/*", "  X-Robots-Tag: noindex", ""].join(String.fromCharCode(10)),
+  });
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.warnings.length, 1);
+  assert.match(r.warnings[0].message, /^Demo: Date picker/);
+  assert.equal(r.exit, 0);
+});
+
+test("the same page without the noindex header fails", () => {
+  const r = runFull({ "order.html": page(`<h1>Order</h1><input type="date">`) });
+  assert.equal(r.errors.length, 1);
+  assert.deepEqual(r.warnings, []);
+  assert.equal(r.exit, 1);
 });

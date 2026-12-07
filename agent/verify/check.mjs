@@ -223,15 +223,23 @@ ${code}`;
   return text;
 }
 
+// A demo is a prospect's preview with no portal, so it is marked the way the agency
+// marks every demo: _headers sends X-Robots-Tag: noindex. Demos get a warning only.
+function isDemoBuild() {
+  const headersFile = join(root, "_headers");
+  return existsSync(headersFile) && /^\s*X-Robots-Tag:\s*noindex/im.test(readFileSync(headersFile, "utf8"));
+}
+
 function checkDatePickers() {
+  const isDemo = isDemoBuild();
   for (const page of pages) {
     const html = readFileSync(page, "utf8");
     if (!hasDatePicker(html)) continue;
     const combined = html + collectScriptText(pageScriptFiles(page, html));
     if (/api\/public\/sites/.test(combined) && /availability/i.test(combined)) continue;
-    errors.push({
+    (isDemo ? warnings : errors).push({
       page: relative(root, page),
-      message: `Date picker does not read the portal's Availability feed. Take open days from ${PORTAL}/api/public/sites/<site id>/availability (rule: every date picker reads the portal), or ask for the date in the message box instead.`,
+      message: `${isDemo ? "Demo: " : ""}Date picker does not read the portal's Availability feed. Take open days from ${PORTAL}/api/public/sites/<site id>/availability (rule: every date picker reads the portal), or ask for the date in the message box instead.`,
     });
   }
 }
