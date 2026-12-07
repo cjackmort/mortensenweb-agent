@@ -166,6 +166,85 @@ if (!framingRules.some(({ text }) => /frame-ancestors[^;\n]*portal\.mortensenweb
   warnings.push({ page: "(site)", message: `No site-wide frame-ancestors rule allowing ${PORTAL}. Add Content-Security-Policy: frame-ancestors 'self' ${PORTAL} so the portal can show the live site.` });
 }
 
+// Date pickers. Every date picker on a client site reads the portal's Availability
+// feed, so closed days the owner sets in the portal are honoured. A picker with
+// weekdays or dates written into the site keeps taking bookings and orders on days
+// the owner has closed. A picker is a date input or a calendar/booking island; the
+// page passes if its own HTML, its same-site scripts, or chunks those import mention
+// the feed (api/public/sites and availability).
+const DATE_INPUT = /<input\b[^>]*\btype\s*=\s*(?:"(?:date|datetime-local)"|'(?:date|datetime-local)'|(?:date|datetime-local)(?=[\s>/]))/i;
+const PICKER_ISLAND = /<astro-island\b[^>]*\bcomponent-url\s*=\s*["']?([^"'\s>]+)/gi;
+const PICKER_NAME = /date|calendar|booking|picker/i;
+const SCRIPT_REFS = /<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']|<link\b[^>]*\brel\s*=\s*["']modulepreload["'][^>]*\bhref\s*=\s*["']([^"']+)["']|\b(?:component|renderer)-url\s*=\s*["']([^"']+)["']/gi;
+const JS_IMPORTS = /\bimport\s*(?:[^'"();]*?\bfrom\s*)?["'](\.{1,2}\/[^"']+)["']|\bimport\s*\(\s*["'](\.{1,2}\/[^"']+)["']\s*\)/g;
+const MAX_IMPORT_DEPTH = 6;
+
+function hasDatePicker(html) {
+  if (DATE_INPUT.test(html)) return true;
+  PICKER_ISLAND.lastIndex = 0;
+  let m;
+  while ((m = PICKER_ISLAND.exec(html))) {
+    if (PICKER_NAME.test(posix.basename(m[1].split("?")[0]))) return true;
+  }
+  return false;
+}
+
+function pageScriptFiles(page, html) {
+  const found = [];
+  SCRIPT_REFS.lastIndex = 0;
+  let m;
+  while ((m = SCRIPT_REFS.exec(html))) {
+    const url = m[1] ?? m[2] ?? m[3];
+    if (!url || isExternal(url)) continue;
+    const full = resolveLocal(page, url);
+    if (full && existsSync(full) && statSync(full).isFile()) found.push(full);
+  }
+  return found;
+}
+
+function collectScriptText(entries) {
+  const seen = new Set();
+  let text = "";
+  const visit = (file, depth) => {
+    if (seen.has(file) || depth > MAX_IMPORT_DEPTH) return;
+    seen.add(file);
+    if (!/\.m?js$/i.test(file)) return;
+    const code = readFileSync(file, "utf8");
+    text += `
+${code}`;
+    JS_IMPORTS.lastIndex = 0;
+    let m;
+    while ((m = JS_IMPORTS.exec(code))) {
+      const next = resolve(dirname(file), m[1] ?? m[2]);
+      if (existsSync(next) && statSync(next).isFile()) visit(next, depth + 1);
+    }
+  };
+  for (const entry of entries) visit(entry, 0);
+  return text;
+}
+
+// A demo is a prospect's preview with no portal, so it is marked the way the agency
+// marks every demo: _headers sends X-Robots-Tag: noindex. Demos get a warning only.
+function isDemoBuild() {
+  const headersFile = join(root, "_headers");
+  return existsSync(headersFile) && /^\s*X-Robots-Tag:\s*noindex/im.test(readFileSync(headersFile, "utf8"));
+}
+
+function checkDatePickers() {
+  const isDemo = isDemoBuild();
+  for (const page of pages) {
+    const html = readFileSync(page, "utf8");
+    if (!hasDatePicker(html)) continue;
+    const combined = html + collectScriptText(pageScriptFiles(page, html));
+    if (/api\/public\/sites/.test(combined) && /availability/i.test(combined)) continue;
+    (isDemo ? warnings : errors).push({
+      page: relative(root, page),
+      message: `${isDemo ? "Demo: " : ""}Date picker does not read the portal's Availability feed. Take open days from ${PORTAL}/api/public/sites/<site id>/availability (rule: every date picker reads the portal), or ask for the date in the message box instead.`,
+    });
+  }
+}
+checkDatePickers();
+
 const result = { pages: pages.length, errors, warnings };
 
 function md() {

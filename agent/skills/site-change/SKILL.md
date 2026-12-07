@@ -32,6 +32,7 @@ Read `CLAUDE.md` for where things live and the "Facts about this site" section. 
 - Price, hours, date, phone: change only the value. Check the same value is not repeated elsewhere on the site (footer, contact page, schema JSON-LD in `<head>`).
 - New section or new page: read the `layout-and-buttons`, `hero-sections`, `web-copy` and `seo` skills first. Reuse the site's existing classes and tokens; do not introduce a second visual language. A new page needs a `<title>`, a description, one `<h1>`, a link from the navigation, and an entry in `sitemap.xml` if one exists.
 - Animation or motion: read the `animation` skill. Respect `prefers-reduced-motion`. One effect, not five.
+- Date pickers: every date picker reads the portal. A booking page, an order-form calendar, a "which night" list or a need-by date takes its open days from the client's portal Availability feed, `https://portal.mortensenweb.com/api/public/sites/<site public id>/availability`, never from weekdays or dates written into the site. Coded rules are only a fallback for when the feed can't be read, and the page says so then. The build check fails a page with a date picker that doesn't read the feed.
 - Anything touching `.github/`, `.claude/`, `package.json`, deploy config, credentials: do not. Escalate.
 
 Do not fix unrelated things you notice. Mention them in the pull request instead — the owner is approving *this* change.
